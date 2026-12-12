@@ -18,6 +18,13 @@ module RangePpoiString
       raise NoNextError.new("No next method: #{array.reject(&HAVE_NEXT).inspect}")
     end
 
+    array.each do |value|
+      next unless value.is_a?(String)
+      if value.include?(",") || !SINGLE_VALUE.match?(value)
+        raise ArgumentError, "Unrepresentable string: #{value.inspect}"
+      end
+    end
+
     array.uniq.sort.each_with_object([[]]) { |o, res|
       res.push([]) if res.empty?
 
@@ -27,6 +34,10 @@ module RangePpoiString
         res.push([o])
       end
     }.map { |a|
+      first = a.first
+      # String#next increments the magnitude of negatives and preserves padding.
+      next a if first.is_a?(String) && first.match?(/\A(?:-\d+|0\d+)\z/)
+
       case a.size
       when 0, 1
         a[0]
@@ -38,34 +49,45 @@ module RangePpoiString
 
   SUPPORTED_TYPES = [nil, Integer].freeze
 
-  def parse(string, type: nil)
-    raise ArgumentError.new("Unsupported type: #{type.inspect}") unless SUPPORTED_TYPES.include?(type)
-    return [] if string.empty?
+  DEFAULT_LIMIT = 100_000
 
-    array = string.split(",", -1).flat_map { |s|
-      raise ParseError.new("Empty segment in: #{string.inspect}") if s.empty?
+  def parse(string, type: nil, limit: DEFAULT_LIMIT)
+    raise ArgumentError, "Unsupported type: #{type.inspect}" unless SUPPORTED_TYPES.include?(type)
+    raise ArgumentError, "Invalid limit" unless limit.is_a?(Integer) && limit >= 0
 
-      if s =~ RANGE_SEGMENT
-        a, b = $1, $2
-        range = a =~ INTEGER && b =~ INTEGER ? (a.to_i..b.to_i).map(&:to_s) : [*a..b]
-        raise ParseError.new("Reversed range in segment: #{s.inspect}") if range.empty? && a != b
-        range
-      elsif s =~ SINGLE_VALUE
-        s
+    result = []
+    string.split(",", -1) do |s|
+      raise ParseError, "Empty segment in: #{string.inspect}" if s.empty?
+      raise ParseError, "Too many values" if result.size >= limit
+
+      if (match = RANGE_SEGMENT.match(s))
+        a, b = match.captures
+        if INTEGER.match?(a) && INTEGER.match?(b)
+          range = a.to_i..b.to_i
+          raise ParseError, "Too many values" if range.size > limit - result.size
+        elsif type == Integer
+          raise ParseError, "Not an integer range: #{s.inspect}"
+        else
+          range = a..b
+        end
+
+        before = result.size
+        range.each do |value|
+          raise ParseError, "Too many values" if result.size >= limit
+          result << (type == Integer ? value : value.to_s)
+        end
+        raise ParseError, "Reversed range in segment: #{s.inspect}" if result.size == before
+      elsif SINGLE_VALUE.match?(s)
+        begin
+          result << (type == Integer ? Integer(s, 10) : s)
+        rescue ArgumentError
+          raise ParseError, "Not an integer: #{s.inspect}"
+        end
       else
-        raise ParseError.new("Dangling dash in segment: #{s.inspect}")
+        raise ParseError, "Dangling dash in segment: #{s.inspect}"
       end
-    }
-
-    return array if type.nil?
-
-    array.map { |el|
-      begin
-        Integer(el, 10)
-      rescue ArgumentError
-        raise ParseError.new("Not an integer: #{el.inspect}")
-      end
-    }
+    end
+    result
   end
 
   refine Array do
@@ -75,8 +97,8 @@ module RangePpoiString
   end
 
   refine String do
-    def to_a(type: nil)
-      RangePpoiString.parse(self, type: type)
+    def to_a(type: nil, limit: DEFAULT_LIMIT)
+      RangePpoiString.parse(self, type: type, limit: limit)
     end
   end
 end
