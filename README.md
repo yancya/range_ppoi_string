@@ -28,6 +28,17 @@ s = [1, *3..5, 7, 11].to_s #=> "1,3-5,7,11"
 s.to_a #=> ["1", "3", "4", "5", "7", "11"]
 ```
 
+Both `RangePpoiString.parse` and the refined `String#to_a` accept
+`type: Integer` and `limit:`. Integer ranges require an optional minus sign and
+decimal digits at both ends. The default limit is 100,000 values across
+all segments. Exceeding it raises `RangePpoiString::ParseError`. Pass a
+larger nonnegative integer for larger inputs, e.g.
+`RangePpoiString.parse("1-200000", type: Integer, limit: 200000)`.
+
+`dump` keeps negative and zero-padded numeric strings as individual values.
+It raises `ArgumentError` for empty strings, strings containing commas, and
+strings containing a hyphen unless they represent negative integers.
+
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake test` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.

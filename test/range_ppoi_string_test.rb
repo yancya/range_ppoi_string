@@ -98,3 +98,34 @@ class RangePpoiStringModuleApiTest < Test::Unit::TestCase
     assert_raise(ArgumentError) { RangePpoiString.parse("1-3", type: Float) }
   end
 end
+
+class RangePpoiStringBoundaryTest < Test::Unit::TestCase
+  using RangePpoiString
+
+  data("suffix" => "1-3a", "decimal" => "1-2.5")
+  test "integer ranges require integer endpoints" do |input|
+    assert_raise(RangePpoiString::ParseError) { input.to_a(type: Integer) }
+  end
+
+  test "default limit bounds numeric expansion" do
+    assert_raise(RangePpoiString::ParseError) { RangePpoiString.parse("1-100001") }
+  end
+
+  test "limit covers all segments and both APIs" do
+    assert_equal([1, 2, 3], "1,2-3".to_a(type: Integer, limit: 3))
+    assert_raise(RangePpoiString::ParseError) { "1,2-3".to_a(limit: 2) }
+    assert_raise(RangePpoiString::ParseError) { RangePpoiString.parse("a-c,z", limit: 3) }
+    assert_raise(RangePpoiString::ParseError) { RangePpoiString.parse("a-z", limit: 3) }
+    assert_raise(ArgumentError) { RangePpoiString.parse("", limit: -1) }
+  end
+
+  data("padded" => %w[01 02], "negative" => %w[-2 -3], "zero" => %w[-0 -1])
+  test "numeric strings retain their spelling" do |values|
+    assert_equal(values, RangePpoiString.parse(RangePpoiString.dump(values)))
+  end
+
+  data("comma" => "a,b", "dash" => "a-c", "empty" => "")
+  test "dump rejects ambiguous string values" do |value|
+    assert_raise(ArgumentError) { RangePpoiString.dump([value]) }
+  end
+end
